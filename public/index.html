@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UTR Payment Lookup Dashboard</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+    .header {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border-bottom: 1px solid #334155;
+      padding: 20px 40px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .header svg { width: 32px; height: 32px; }
+    .header h1 { font-size: 22px; font-weight: 600; color: #f1f5f9; }
+    .header .subtitle { font-size: 13px; color: #94a3b8; margin-left: auto; }
+    .header .status-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      display: inline-block; margin-right: 4px;
+    }
+    .header .status-dot.green { background: #22c55e; }
+    .header .status-dot.red { background: #ef4444; }
+
+    .container { max-width: 1400px; margin: 0 auto; padding: 32px 40px; }
+
+    .steps {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 32px;
+    }
+    .step-indicator {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 20px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      flex: 1;
+      transition: all 0.3s;
+    }
+    .step-indicator.active { border-color: #3b82f6; background: #1e3a5f; }
+    .step-indicator.done { border-color: #22c55e; background: #14532d33; }
+    .step-num {
+      width: 28px; height: 28px; border-radius: 50%; background: #334155;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 700; transition: all 0.3s;
+    }
+    .step-indicator.active .step-num { background: #3b82f6; color: #fff; }
+    .step-indicator.done .step-num { background: #22c55e; color: #fff; }
+    .step-label { font-size: 13px; font-weight: 500; color: #94a3b8; }
+    .step-indicator.active .step-label { color: #e2e8f0; }
+    .step-indicator.done .step-label { color: #86efac; }
+
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 28px;
+      margin-bottom: 24px;
+    }
+    .card h2 { font-size: 17px; font-weight: 600; margin-bottom: 16px; color: #f1f5f9; }
+
+    .upload-zone {
+      border: 2px dashed #475569;
+      border-radius: 12px;
+      padding: 48px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.3s;
+    }
+    .upload-zone:hover, .upload-zone.dragover { border-color: #3b82f6; background: #1e3a5f33; }
+    .upload-zone svg { width: 48px; height: 48px; color: #64748b; margin-bottom: 12px; }
+    .upload-zone p { color: #94a3b8; font-size: 14px; }
+    .upload-zone .hint { font-size: 12px; color: #64748b; margin-top: 8px; }
+    .upload-zone input { display: none; }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .stat-card {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 16px 20px;
+    }
+    .stat-card .label { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat-card .value { font-size: 24px; font-weight: 700; color: #f1f5f9; margin-top: 4px; }
+    .stat-card .value.blue { color: #3b82f6; }
+    .stat-card .value.green { color: #22c55e; }
+    .stat-card .value.amber { color: #f59e0b; }
+
+    .table-wrapper {
+      overflow-x: auto;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    thead { position: sticky; top: 0; z-index: 1; }
+    th {
+      background: #334155; color: #cbd5e1; padding: 10px 14px;
+      text-align: left; font-weight: 600; white-space: nowrap;
+      font-size: 12px; text-transform: uppercase; letter-spacing: 0.3px;
+    }
+    td {
+      padding: 9px 14px; border-bottom: 1px solid #1e293b;
+      color: #cbd5e1; white-space: nowrap;
+    }
+    tr:hover td { background: #1e293b88; }
+    td.not-found { color: #ef4444; font-weight: 600; }
+    td.found { color: #22c55e; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 10px 20px; border-radius: 8px; font-size: 14px;
+      font-weight: 500; border: none; cursor: pointer; transition: all 0.2s;
+    }
+    .btn-primary { background: #3b82f6; color: #fff; }
+    .btn-primary:hover { background: #2563eb; }
+    .btn-primary:disabled { background: #334155; color: #64748b; cursor: not-allowed; }
+    .btn-success { background: #22c55e; color: #fff; }
+    .btn-success:hover { background: #16a34a; }
+    .btn-outline { background: transparent; color: #94a3b8; border: 1px solid #475569; }
+    .btn-outline:hover { border-color: #3b82f6; color: #3b82f6; }
+    .btn-group { display: flex; gap: 12px; margin-top: 16px; }
+
+    .hidden { display: none; }
+
+    .info-banner {
+      background: #1e3a5f; border: 1px solid #3b82f6; border-radius: 8px;
+      padding: 14px 18px; font-size: 13px; color: #93c5fd;
+      margin-bottom: 20px; line-height: 1.5;
+    }
+    .info-banner.warning { background: #78350f; border-color: #f59e0b; color: #fde68a; }
+    .info-banner.error { background: #450a0a; border-color: #ef4444; color: #fca5a5; }
+
+    .config-form {
+      display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;
+    }
+    .config-form .field { flex: 1; min-width: 200px; }
+    .config-form label {
+      display: block; font-size: 12px; color: #94a3b8;
+      margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;
+    }
+    .config-form input {
+      width: 100%; padding: 10px 14px; border-radius: 8px;
+      border: 1px solid #475569; background: #0f172a; color: #e2e8f0;
+      font-size: 14px; font-family: 'Fira Code', monospace;
+    }
+    .config-form input:focus { outline: none; border-color: #3b82f6; }
+
+    .progress-container {
+      margin: 20px 0;
+    }
+    .progress-bar {
+      width: 100%; height: 8px; background: #334155;
+      border-radius: 4px; overflow: hidden;
+    }
+    .progress-bar .fill {
+      height: 100%;
+      background: linear-gradient(90deg, #3b82f6, #22c55e);
+      border-radius: 4px; transition: width 0.3s;
+    }
+    .progress-text {
+      display: flex; justify-content: space-between;
+      font-size: 13px; color: #94a3b8; margin-top: 8px;
+    }
+
+    .section-title { display: flex; align-items: center; justify-content: space-between; }
+
+    .toast {
+      position: fixed; bottom: 24px; right: 24px;
+      padding: 12px 20px; border-radius: 8px; font-size: 14px; font-weight: 500;
+      opacity: 0; transform: translateY(20px); transition: all 0.3s; z-index: 100;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-in { animation: fadeIn 0.4s ease; }
+
+    .loader {
+      display: inline-block; width: 18px; height: 18px;
+      border: 2px solid #475569; border-top-color: #3b82f6;
+      border-radius: 50%; animation: spin 0.6s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .spinner-overlay {
+      position: fixed; inset: 0; background: #0f172acc;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 50; gap: 16px;
+    }
+    .spinner-overlay .big-loader {
+      width: 48px; height: 48px;
+      border: 3px solid #334155; border-top-color: #3b82f6;
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
+    .spinner-overlay p { color: #94a3b8; font-size: 15px; }
+    .spinner-overlay .sub { color: #64748b; font-size: 13px; }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <svg viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+  <h1>UTR Payment Lookup</h1>
+  <span class="subtitle">
+    <span class="status-dot" id="apiDot"></span>
+    <span id="apiStatus">Checking API...</span>
+  </span>
+</div>
+
+<div class="container">
+  <!-- Steps -->
+  <div class="steps">
+    <div class="step-indicator active" id="step1-ind">
+      <div class="step-num">1</div>
+      <div class="step-label">Configure & Upload</div>
+    </div>
+    <div class="step-indicator" id="step2-ind">
+      <div class="step-num">2</div>
+      <div class="step-label">Preview Data</div>
+    </div>
+    <div class="step-indicator" id="step3-ind">
+      <div class="step-num">3</div>
+      <div class="step-label">Fetch Payments</div>
+    </div>
+    <div class="step-indicator" id="step4-ind">
+      <div class="step-num">4</div>
+      <div class="step-label">Download Report</div>
+    </div>
+  </div>
+
+  <!-- Step 1: Config + Upload -->
+  <div id="step1" class="fade-in">
+    <div class="card" id="configCard">
+      <h2>Razorpay API Configuration</h2>
+      <div id="configStatus"></div>
+      <div class="config-form">
+        <div class="field">
+          <label>Key ID</label>
+          <input type="text" id="keyId" placeholder="rzp_live_..." />
+        </div>
+        <div class="field">
+          <label>Key Secret</label>
+          <input type="password" id="keySecret" placeholder="Your secret key" />
+        </div>
+        <button class="btn btn-primary" onclick="saveConfig()">Save Credentials</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Upload Complaint Data (CSV / XLSX)</h2>
+      <div class="upload-zone" id="uploadZone">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <p>Drop your CSV or XLSX file here, or click to browse</p>
+        <div class="hint">Expected columns: S No., Acknowledgement No., State, Policestation, Transaction Id / UTR Number, etc.</div>
+        <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 2: Preview -->
+  <div id="step2" class="hidden">
+    <div class="card fade-in">
+      <div class="section-title">
+        <h2>Input Data Preview</h2>
+        <span id="fileName" style="font-size:13px; color:#64748b;"></span>
+      </div>
+      <div class="stats" id="inputStats"></div>
+      <div class="table-wrapper" id="inputTable"></div>
+      <div class="btn-group">
+        <button class="btn btn-outline" onclick="setStep(1)">&larr; Back</button>
+        <button class="btn btn-primary" id="processBtn" onclick="processPayments()">
+          Fetch Payment Details via Razorpay API &rarr;
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 3: Processing -->
+  <div id="step3" class="hidden">
+    <div class="card fade-in">
+      <h2>Fetching Payment Details...</h2>
+      <div class="info-banner">
+        Querying Razorpay API for each UTR. This may take a moment depending on the number of records.
+      </div>
+      <div class="progress-container">
+        <div class="progress-bar"><div class="fill" id="progressFill" style="width:0%"></div></div>
+        <div class="progress-text">
+          <span id="progressLabel">Starting...</span>
+          <span id="progressPct">0%</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 4: Results -->
+  <div id="step4" class="hidden">
+    <div class="card fade-in">
+      <div class="section-title">
+        <h2>Payment Report</h2>
+        <div class="btn-group" style="margin-top:0">
+          <button class="btn btn-outline" onclick="downloadReport('csv')">Download CSV</button>
+          <button class="btn btn-success" onclick="downloadReport('xlsx')">Download XLSX</button>
+        </div>
+      </div>
+      <div class="stats" id="outputStats"></div>
+      <div class="table-wrapper" id="outputTable" style="max-height:500px;"></div>
+      <div class="btn-group">
+        <button class="btn btn-outline" onclick="startOver()">Start Over</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Loading overlay -->
+<div class="spinner-overlay hidden" id="loadingOverlay">
+  <div class="big-loader"></div>
+  <p id="loadingMsg">Processing...</p>
+  <div class="sub" id="loadingSub"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let uploadedData = null;
+let uploadedFileName = '';
+let reportData = null;
+
+// --- Init ---
+checkApiStatus();
+
+// --- API Status ---
+async function checkApiStatus() {
+  try {
+    const res = await fetch('/api/status');
+    const data = await res.json();
+    const dot = document.getElementById('apiDot');
+    const status = document.getElementById('apiStatus');
+    if (data.configured) {
+      dot.classList.add('green');
+      status.textContent = 'API Connected';
+      document.getElementById('configStatus').innerHTML =
+        '<div class="info-banner" style="border-color:#22c55e;background:#14532d33;color:#86efac;">Razorpay API credentials are configured. You can update them below if needed.</div>';
+    } else {
+      dot.classList.add('red');
+      status.textContent = 'API Not Configured';
+      document.getElementById('configStatus').innerHTML =
+        '<div class="info-banner warning">Enter your Razorpay API credentials to enable payment lookup.</div>';
+    }
+  } catch (e) {
+    document.getElementById('apiDot').classList.add('red');
+    document.getElementById('apiStatus').textContent = 'Server Error';
+  }
+}
+
+async function saveConfig() {
+  const key_id = document.getElementById('keyId').value.trim();
+  const key_secret = document.getElementById('keySecret').value.trim();
+  if (!key_id || !key_secret) { showToast('Enter both Key ID and Secret', true); return; }
+
+  try {
+    const res = await fetch('/api/configure', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key_id, key_secret }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      showToast('Credentials saved!');
+      checkApiStatus();
+    } else {
+      showToast(data.error || 'Failed to save', true);
+    }
+  } catch (e) {
+    showToast('Error: ' + e.message, true);
+  }
+}
+
+// --- File Upload ---
+const zone = document.getElementById('uploadZone');
+const fileInput = document.getElementById('fileInput');
+zone.addEventListener('click', () => fileInput.click());
+zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('dragover'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+zone.addEventListener('drop', (e) => {
+  e.preventDefault(); zone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files.length) handleFile(fileInput.files[0]); });
+
+async function handleFile(file) {
+  showLoading('Uploading and parsing file...');
+  uploadedFileName = file.name;
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  try {
+    const res = await fetch('/api/upload', { method: 'POST', body: formData });
+    const result = await res.json();
+    if (result.error) { showToast(result.error, true); hideLoading(); return; }
+
+    uploadedData = result;
+    document.getElementById('fileName').textContent = file.name;
+    document.getElementById('inputStats').innerHTML = `
+      <div class="stat-card"><div class="label">Total Rows</div><div class="value blue">${result.rows}</div></div>
+      <div class="stat-card"><div class="label">UTRs Found</div><div class="value green">${result.utrs_total}</div></div>
+      <div class="stat-card"><div class="label">Unique UTRs</div><div class="value green">${result.utrs_unique}</div></div>
+      <div class="stat-card"><div class="label">Empty UTRs</div><div class="value amber">${result.utrs_empty}</div></div>
+    `;
+    renderTable('inputTable', result.preview, result.headers);
+    hideLoading();
+    setStep(2);
+    showToast(`Loaded ${result.rows} rows`);
+  } catch (e) {
+    hideLoading();
+    showToast('Upload error: ' + e.message, true);
+  }
+}
+
+// --- Process Payments ---
+async function processPayments() {
+  if (!uploadedData) return;
+  setStep(3);
+
+  const fill = document.getElementById('progressFill');
+  const label = document.getElementById('progressLabel');
+  const pct = document.getElementById('progressPct');
+
+  fill.style.width = '10%';
+  label.textContent = `Sending ${uploadedData.utrs_unique} UTRs to Razorpay API...`;
+  pct.textContent = '10%';
+
+  try {
+    fill.style.width = '30%';
+    pct.textContent = '30%';
+    label.textContent = 'Querying payment details...';
+
+    const res = await fetch('/api/process', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: uploadedData.data }),
+    });
+
+    fill.style.width = '80%';
+    pct.textContent = '80%';
+    label.textContent = 'Building report...';
+
+    const result = await res.json();
+    if (result.error) {
+      showToast(result.error, true);
+      setStep(2);
+      return;
+    }
+
+    reportData = result.report;
+
+    fill.style.width = '100%';
+    pct.textContent = '100%';
+    label.textContent = 'Done!';
+
+    // Show results
+    const outputHeaders = [
+      'State', 'Police Station Name', 'UTR', 'Acknowledgement No', 'MID',
+      'Payment Date', 'Method', 'Payment ID', 'Transaction Status', 'Amount',
+      'User Email Address', 'IP Address', 'User Phone', 'Merchant Website',
+      'Merchant Name', 'Merchant Email', 'Merchant Contact', 'Merchant Contact Name'
+    ];
+
+    document.getElementById('outputStats').innerHTML = `
+      <div class="stat-card"><div class="label">Total Rows</div><div class="value blue">${result.total}</div></div>
+      <div class="stat-card"><div class="label">Matched</div><div class="value green">${result.matched}</div></div>
+      <div class="stat-card"><div class="label">Unmatched</div><div class="value amber">${result.unmatched}</div></div>
+      <div class="stat-card"><div class="label">Match Rate</div><div class="value ${result.matched/result.total > 0.8 ? 'green' : 'amber'}">${(result.matched/result.total*100).toFixed(1)}%</div></div>
+    `;
+
+    renderTable('outputTable', reportData, outputHeaders, true);
+
+    setTimeout(() => setStep(4), 500);
+    showToast(`Report ready: ${result.matched} matched, ${result.unmatched} unmatched`);
+
+  } catch (e) {
+    showToast('Processing error: ' + e.message, true);
+    setStep(2);
+  }
+}
+
+// --- Download ---
+async function downloadReport(format) {
+  if (!reportData) return;
+  showLoading('Generating file...');
+
+  try {
+    const res = await fetch('/api/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ report: reportData, format }),
+    });
+
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `payment_report_${new Date().toISOString().split('T')[0]}.${format}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    hideLoading();
+    showToast(`Downloaded as ${format.toUpperCase()}`);
+  } catch (e) {
+    hideLoading();
+    // Fallback: client-side download
+    if (format === 'xlsx') {
+      const ws = XLSX.utils.json_to_sheet(reportData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Payment Report');
+      XLSX.writeFile(wb, `payment_report_${new Date().toISOString().split('T')[0]}.xlsx`);
+    } else {
+      const ws = XLSX.utils.json_to_sheet(reportData);
+      const csv = XLSX.utils.sheet_to_csv(ws);
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `payment_report_${new Date().toISOString().split('T')[0]}.csv`;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    }
+    showToast(`Downloaded as ${format.toUpperCase()}`);
+  }
+}
+
+function startOver() {
+  uploadedData = null;
+  reportData = null;
+  fileInput.value = '';
+  setStep(1);
+}
+
+// --- Render Table ---
+function renderTable(containerId, data, headers, highlight) {
+  const rows = data.slice(0, 100);
+  const showCols = headers.slice(0, 18);
+  let html = '<table><thead><tr>';
+  html += showCols.map(h => `<th>${esc(h)}</th>`).join('');
+  html += '</tr></thead><tbody>';
+  rows.forEach(row => {
+    html += '<tr>';
+    showCols.forEach(h => {
+      const val = (row[h] || '').toString();
+      let cls = '';
+      if (highlight && h === 'Payment ID') {
+        if (val === 'NOT FOUND' || val === 'NO UTR') cls = ' class="not-found"';
+        else if (val.startsWith('pay_')) cls = ' class="found"';
+      }
+      html += `<td${cls}>${esc(val)}</td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody></table>';
+  if (data.length > 100) {
+    html += `<div style="padding:10px;text-align:center;color:#64748b;font-size:12px;">Showing 100 of ${data.length} rows</div>`;
+  }
+  document.getElementById(containerId).innerHTML = html;
+}
+
+// --- Navigation ---
+function setStep(step) {
+  ['step1','step2','step3','step4'].forEach((id, i) => {
+    document.getElementById(id).classList.toggle('hidden', i+1 !== step);
+    const ind = document.getElementById(id + '-ind');
+    ind.classList.remove('active','done');
+    if (i+1 === step) ind.classList.add('active');
+    else if (i+1 < step) ind.classList.add('done');
+  });
+}
+
+// --- Utils ---
+function esc(str) {
+  const d = document.createElement('div');
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+function showToast(msg, isError) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.background = isError ? '#ef4444' : '#22c55e';
+  t.style.color = '#fff';
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+function showLoading(msg, sub) {
+  document.getElementById('loadingMsg').textContent = msg || 'Processing...';
+  document.getElementById('loadingSub').textContent = sub || '';
+  document.getElementById('loadingOverlay').classList.remove('hidden');
+}
+
+function hideLoading() {
+  document.getElementById('loadingOverlay').classList.add('hidden');
+}
+</script>
+</body>
+</html>
